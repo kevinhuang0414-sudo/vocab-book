@@ -59,6 +59,38 @@ def read_words():
             "added": (row.get("added") or "").strip(),
             "note": (row.get("note") or "").strip(),
         })
+    return merge_mobile(words)
+
+
+def read_mobile():
+    """手机端通过 GitHub 写入的 data/mobile.json（本地存在时一并展示）。"""
+    path = os.path.join(DATA, "mobile.json")
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [w for w in doc.get("words", []) if isinstance(w, dict) and (w.get("word") or "").strip()]
+
+
+def merge_mobile(words):
+    index = {w["word"].strip().lower(): w for w in words}
+    for item in read_mobile():
+        key = item["word"].strip().lower()
+        cur = index.get(key)
+        if cur is None:
+            entry = {f: item.get(f, "") for f in FIELDS}
+            entry["tags"] = item.get("tags") or []
+            entry["id"] = len(words)
+            entry["_local"] = True
+            words.append(entry)
+            index[key] = entry
+            continue
+        for f in ("phonetic", "pos", "meaning", "meaning_en", "collocations", "synonyms", "antonyms", "note"):
+            if not cur.get(f) and item.get(f):
+                cur[f] = item[f]
     return words
 
 

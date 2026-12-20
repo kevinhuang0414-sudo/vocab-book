@@ -103,11 +103,33 @@
     </div>
   </div>
 </div>
+<div class="modal" id="syncModal" hidden>
+  <div class="modal-mask" data-close="1"></div>
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-label="GitHub 同步">
+    <div class="modal-head">
+      <h2>GitHub 同步</h2>
+      <button id="syncClose" class="btn-icon" type="button" title="关闭">✕</button>
+    </div>
+    <p class="lookup-status">填写后，在这里新增的单词会直接写进仓库，约 1 分钟后手机网页自动更新。</p>
+    <div class="form-grid">
+      <label class="full">仓库（用户名/仓库名）<input id="syncRepo" type="text" placeholder="kevinhuang0414-sudo/vocab-book" autocomplete="off" spellcheck="false"></label>
+      <label class="full">访问令牌（只保存在本机浏览器）<input id="syncToken" type="password" placeholder="github_pat_… 或 ghp_…" autocomplete="off"></label>
+      <label>分支<input id="syncBranch" type="text" placeholder="main"></label>
+    </div>
+    <p class="lookup-status" id="syncStatus"></p>
+    <div class="modal-actions">
+      <button id="syncClearBtn" class="btn btn-ghost" type="button">清除设置</button>
+      <button id="syncSaveBtn" class="btn btn-ghost" type="button">保存设置</button>
+      <button id="syncNowBtn" class="btn btn-accent" type="button">立即同步</button>
+    </div>
+  </div>
+</div>
 <div id="toast" class="toast" hidden></div>
 
 <footer class="foot">
   <span id="footNote">数据源 data/words.csv · 进度 data/progress.json</span>
   <button id="exportBtn" class="link-btn" type="button">导出 CSV</button>
+  <button id="syncBtn" class="link-btn" type="button">GitHub 同步</button>
 </footer>
 <script src="app.js"></script>
 </body>

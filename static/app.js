@@ -422,7 +422,11 @@ document.addEventListener("keydown", (e) => {
     closeAddModal();
     return;
   }
-  if (e.key === "/" && !typing && mEl.mask.hidden) {
+  if (e.key === "Escape" && !syncEl.modal.hidden) {
+    closeSyncModal();
+    return;
+  }
+  if (e.key === "/" && !typing && mEl.mask.hidden && syncEl.modal.hidden) {
     e.preventDefault();
     el.search.focus();
     return;
@@ -704,10 +708,168 @@ async function saveWord() {
   }
   render();
   closeAddModal();
-  showToast(`${word} 已${exists || (data && data.updated) ? "更新" : "添加"}，共 ${state.words.length} 词`);
+  const cfg = loadGhConfig();
+  if (cfg.repo && cfg.token) {
+    try {
+      await pushWordsToGitHub([payload]);
+      showToast(`${word} 已保存并同步到 GitHub，约 1 分钟后网页更新`);
+    } catch (err) {
+      showToast(`${word} 已存本机，同步失败：${err.message}`);
+    }
+  } else {
+    showToast(`${word} 已${exists || (data && data.updated) ? "更新" : "添加"}，共 ${state.words.length} 词`);
+  }
   mEl.save.disabled = false;
 }
 
+/* ---------- GitHub 同步：把手机新增的词写回仓库 ---------- */
+const GH_KEY = "vocab_gh_v1";
+
+function loadGhConfig() {
+  try {
+    const cfg = JSON.parse(localStorage.getItem(GH_KEY) || "{}");
+    return { repo: cfg.repo || "", token: cfg.token || "", branch: cfg.branch || "main" };
+  } catch (err) {
+    return { repo: "", token: "", branch: "main" };
+  }
+}
+
+function saveGhConfig(cfg) {
+  try {
+    localStorage.setItem(GH_KEY, JSON.stringify(cfg));
+  } catch (err) {
+    console.warn("同步设置保存失败", err);
+  }
+}
+
+function b64encode(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin);
+}
+
+function b64decode(text) {
+  const bin = atob(String(text || "").replace(/\s/g, ""));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+function ghHeaders(cfg, json) {
+  const headers = {
+    Accept: "application/vnd.github+json",
+    Authorization: "Bearer " + cfg.token,
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  if (json) headers["Content-Type"] = "application/json";
+  return headers;
+}
+
+/* 把词条 upsert 到 data/mobile.json；构建时与 words.csv 合并 */
+async function pushWordsToGitHub(list) {
+  const cfg = loadGhConfig();
+  if (!cfg.repo || !cfg.token) throw new Error("请先填写仓库和访问令牌");
+  const branch = cfg.branch || "main";
+  const api = "https://api.github.com/repos/" + cfg.repo + "/contents/data/mobile.json";
+  let sha = null;
+  let doc = { words: [] };
+
+  const got = await fetch(api + "?ref=" + encodeURIComponent(branch), {
+    headers: ghHeaders(cfg),
+    cache: "no-store",
+  });
+  if (got.ok) {
+    const body = await got.json();
+    sha = body.sha;
+    try {
+      const parsed = JSON.parse(b64decode(body.content));
+      if (Array.isArray(parsed.words)) doc = parsed;
+    } catch (err) {
+      /* 文件为空或格式异常时按新建处理 */
+    }
+  } else if (got.status !== 404) {
+    throw new Error("读取仓库失败（" + got.status + "），请检查仓库名与令牌权限");
+  }
+
+  const words = (doc.words || []).slice();
+  list.forEach((payload) => {
+    const key = wordKey(payload.word);
+    const i = words.findIndex((w) => wordKey(w.word) === key);
+    const entry = Object.assign({}, payload, { _local: true });
+    if (i >= 0) words[i] = entry;
+    else words.push(entry);
+  });
+
+  const body = {
+    message: "手机新增单词：" + list.map((w) => w.word).join("、"),
+    content: b64encode(JSON.stringify({ words, updated: new Date().toISOString() }, null, 2)),
+    branch,
+  };
+  if (sha) body.sha = sha;
+
+  const put = await fetch(api, {
+    method: "PUT",
+    headers: ghHeaders(cfg, true),
+    body: JSON.stringify(body),
+  });
+  if (!put.ok) {
+    const detail = await put.json().catch(() => ({}));
+    throw new Error("写入失败（" + put.status + "）" + (detail.message ? "：" + detail.message : ""));
+  }
+  return words.length;
+}
+
+const syncEl = {
+  modal: document.getElementById("syncModal"),
+  repo: document.getElementById("syncRepo"),
+  token: document.getElementById("syncToken"),
+  branch: document.getElementById("syncBranch"),
+  status: document.getElementById("syncStatus"),
+  close: document.getElementById("syncClose"),
+};
+
+function openSyncModal() {
+  const cfg = loadGhConfig();
+  syncEl.repo.value = cfg.repo;
+  syncEl.token.value = cfg.token;
+  syncEl.branch.value = cfg.branch;
+  syncEl.status.textContent = cfg.token ? "已配置，可直接同步。" : "尚未配置。";
+  syncEl.modal.hidden = false;
+}
+
+function closeSyncModal() {
+  syncEl.modal.hidden = true;
+}
+
+function readSyncInputs() {
+  return {
+    repo: syncEl.repo.value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/+$/, ""),
+    token: syncEl.token.value.trim(),
+    branch: syncEl.branch.value.trim() || "main",
+  };
+}
+
+async function runSync() {
+  const cfg = readSyncInputs();
+  if (!cfg.repo || !cfg.token) {
+    syncEl.status.textContent = "请先填写仓库和访问令牌。";
+    return;
+  }
+  saveGhConfig(cfg);
+  const list = local.added.filter((w) => w && w.word);
+  if (!list.length) {
+    syncEl.status.textContent = "这台设备还没有新增过单词。";
+    return;
+  }
+  syncEl.status.textContent = "同步中…";
+  try {
+    const total = await pushWordsToGitHub(list);
+    syncEl.status.textContent = `已同步 ${list.length} 条，仓库共 ${total} 条。约 1 分钟后网页自动更新。`;
+    showToast("已同步到 GitHub");
+  } catch (err) {
+    syncEl.status.textContent = "同步失败：" + err.message;
+  }
+}
 /* 导出 CSV：把本机（含手机新增）的词表导回电脑 */
 function exportCsv() {
   const cols = ["word", "kind", "phonetic", "pos", "meaning", "meaning_en",
@@ -739,6 +901,29 @@ mEl.word.addEventListener("keydown", (e) => {
 });
 mEl.save.addEventListener("click", saveWord);
 document.getElementById("exportBtn").addEventListener("click", exportCsv);
+
+document.getElementById("syncBtn").addEventListener("click", openSyncModal);
+syncEl.close.addEventListener("click", closeSyncModal);
+syncEl.modal.addEventListener("click", (e) => {
+  if (e.target.dataset.close) closeSyncModal();
+});
+document.getElementById("syncSaveBtn").addEventListener("click", () => {
+  const cfg = readSyncInputs();
+  if (!cfg.repo || !cfg.token) {
+    syncEl.status.textContent = "请先填写仓库和访问令牌。";
+    return;
+  }
+  saveGhConfig(cfg);
+  syncEl.status.textContent = "已保存，可点「立即同步」。";
+});
+document.getElementById("syncNowBtn").addEventListener("click", runSync);
+document.getElementById("syncClearBtn").addEventListener("click", () => {
+  saveGhConfig({ repo: "", token: "", branch: "main" });
+  syncEl.repo.value = "";
+  syncEl.token.value = "";
+  syncEl.branch.value = "main";
+  syncEl.status.textContent = "已清除本机保存的设置。";
+});
 
 async function init() {
   let base = [];

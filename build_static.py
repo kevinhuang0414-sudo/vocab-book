@@ -16,7 +16,34 @@ STATIC = os.path.join(ROOT, "static")
 DATA = os.path.join(ROOT, "data")
 DIST = os.path.join(ROOT, "dist")
 WORDS_CSV = os.path.join(DATA, "words.csv")
+MOBILE_JSON = os.path.join(DATA, "mobile.json")
 PROGRESS_JSON = os.path.join(DATA, "progress.json")
+
+FIELDS = ("word", "kind", "phonetic", "pos", "meaning", "meaning_en",
+          "collocations", "synonyms", "antonyms", "note")
+
+
+def normalize(obj):
+    word = (obj.get("word") or "").strip()
+    if not word:
+        return None
+    tags = obj.get("tags") or []
+    if isinstance(tags, str):
+        tags = tags.replace("，", ",").split(",")
+    return {
+        "word": word,
+        "kind": (obj.get("kind") or "单词").strip(),
+        "phonetic": (obj.get("phonetic") or "").strip(),
+        "pos": (obj.get("pos") or "").strip(),
+        "meaning": (obj.get("meaning") or "").strip(),
+        "meaning_en": (obj.get("meaning_en") or "").strip(),
+        "collocations": (obj.get("collocations") or "").strip(),
+        "synonyms": (obj.get("synonyms") or "").strip(),
+        "antonyms": (obj.get("antonyms") or "").strip(),
+        "tags": [str(t).strip() for t in tags if str(t).strip()],
+        "added": (obj.get("added") or "").strip(),
+        "note": (obj.get("note") or "").strip(),
+    }
 
 
 def read_words():
@@ -26,24 +53,43 @@ def read_words():
         rows = list(csv.DictReader(f))
     words = []
     for row in rows:
-        word = (row.get("word") or "").strip()
-        if not word:
-            continue
-        words.append({
-            "word": word,
-            "kind": (row.get("kind") or "单词").strip(),
-            "phonetic": (row.get("phonetic") or "").strip(),
-            "pos": (row.get("pos") or "").strip(),
-            "meaning": (row.get("meaning") or "").strip(),
-            "meaning_en": (row.get("meaning_en") or "").strip(),
-            "collocations": (row.get("collocations") or "").strip(),
-            "synonyms": (row.get("synonyms") or "").strip(),
-            "antonyms": (row.get("antonyms") or "").strip(),
-            "tags": [t.strip() for t in (row.get("tags") or "").replace("，", ",").split(",") if t.strip()],
-            "added": (row.get("added") or "").strip(),
-            "note": (row.get("note") or "").strip(),
-        })
+        item = normalize(row)
+        if item:
+            words.append(item)
     return words
+
+
+def read_mobile():
+    """手机端同步写入的 data/mobile.json。"""
+    if not os.path.exists(MOBILE_JSON):
+        return []
+    try:
+        with open(MOBILE_JSON, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [normalize(w) for w in doc.get("words", []) if isinstance(w, dict)]
+
+
+def merge_mobile(base, extra):
+    """以 words.csv 为准；手机新增的词追加，缺失字段补齐。"""
+    index = {w["word"].strip().lower(): w for w in base}
+    added = 0
+    for item in extra:
+        if not item:
+            continue
+        key = item["word"].strip().lower()
+        cur = index.get(key)
+        if cur is None:
+            base.append(item)
+            index[key] = item
+            added += 1
+            continue
+        for f in ("phonetic", "pos", "meaning", "meaning_en", "collocations",
+                  "synonyms", "antonyms", "note"):
+            if not cur.get(f) and item.get(f):
+                cur[f] = item[f]
+    return added
 
 
 def read_progress():
@@ -58,6 +104,7 @@ def read_progress():
 
 def main():
     words = read_words()
+    mobile_added = merge_mobile(words, read_mobile())
     progress = read_progress()
     with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as f:
         html = f.read()
@@ -88,7 +135,7 @@ def main():
 
     size_kb = os.path.getsize(out) / 1024
     print("已生成 %s" % out)
-    print("词条 %d 条 · 单文件 %.1f KB" % (len(words), size_kb))
+    print("词条 %d 条（其中手机同步 %d 条）· 单文件 %.1f KB" % (len(words), mobile_added, size_kb))
     print("本地预览：cd dist && python3 -m http.server 8100")
     print("托管：把 dist 目录上传到 GitHub Pages / Cloudflare Pages / Netlify")
 
