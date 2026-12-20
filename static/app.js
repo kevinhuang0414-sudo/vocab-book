@@ -506,33 +506,6 @@ function closeAddModal() {
 }
 
 /* ---------- 客户端查词（静态托管 / 无 app.py 时） ---------- */
-const ARPABET_IPA = {
-  AA: "ɑ", AE: "æ", AH: "ʌ", AO: "ɔ", AW: "aʊ", AY: "aɪ", B: "b", CH: "tʃ",
-  D: "d", DH: "ð", EH: "e", ER: "ɝ", EY: "eɪ", F: "f", G: "ɡ", HH: "h",
-  IH: "ɪ", IY: "i", JH: "dʒ", K: "k", L: "l", M: "m", N: "n", NG: "ŋ",
-  OW: "oʊ", OY: "ɔɪ", P: "p", R: "r", S: "s", SH: "ʃ", T: "t", TH: "θ",
-  UH: "ʊ", UW: "u", V: "v", W: "w", Y: "j", Z: "z", ZH: "ʒ",
-};
-
-/* Datamuse 的 pron 标签是 ARPAbet，转成近似 IPA */
-function arpaToIpa(text) {
-  const out = [];
-  String(text || "").trim().split(/\s+/).forEach((token) => {
-    const m = token.match(/^([A-Z]+)([0-2])?$/);
-    if (!m) return;
-    let key = m[1];
-    if (key === "AH" && m[2] === "0") key = "AH0";
-    let ipa = ARPABET_IPA[key] || ARPABET_IPA[m[1]];
-    if (key === "AH0") ipa = "ə";
-    if (key === "ER" && m[2] === "0") ipa = "ɚ";
-    if (!ipa) return;
-    if (m[2] === "1") out.push("ˈ" + ipa);
-    else if (m[2] === "2") out.push("ˌ" + ipa);
-    else out.push(ipa);
-  });
-  return out.join("");
-}
-
 function decodeEntities(str) {
   const box = document.createElement("textarea");
   box.innerHTML = str;
@@ -554,15 +527,28 @@ async function lookupClient(word) {
     antonyms: "",
     note: "",
     audio: "https://dict.youdao.com/dictvoice?audio=" + enc + "&type=2",
-    links: {
-      google: "https://translate.google.com/?sl=en&tl=zh-CN&text=" + enc,
-      youdao: "https://www.youdao.com/result?word=" + enc + "&lang=en",
-    },
+    links: proxyLinks(word),
     source: "",
     found: false,
   };
   const sources = [];
   const jobs = [];
+  let dictSyn = "";
+  let dictAnt = "";
+
+  jobs.push(fetchJSON("https://api.datamuse.com/words?rel_syn=" + enc + "&max=10", 8000)
+    .then((items) => {
+      const list = (items || []).map((i) => i.word).filter((w) => wordKey(w) !== wordKey(word));
+      if (list.length) result.synonyms = [...new Set(list)].slice(0, 8).join(", ");
+    })
+    .catch(() => {}));
+
+  jobs.push(fetchJSON("https://api.datamuse.com/words?rel_ant=" + enc + "&max=8", 8000)
+    .then((items) => {
+      const list = (items || []).map((i) => i.word).filter((w) => wordKey(w) !== wordKey(word));
+      if (list.length) result.antonyms = [...new Set(list)].slice(0, 6).join(", ");
+    })
+    .catch(() => {}));
 
   jobs.push(fetchJSON("https://api.mymemory.translated.net/get?q=" + enc + "&langpair=en%7Czh-CN", 9000)
     .then((data) => {
@@ -573,49 +559,105 @@ async function lookupClient(word) {
     })
     .catch(() => {}));
 
-  if (!isPhrase) {
-    jobs.push(fetchJSON("https://api.datamuse.com/words?sp=" + enc + "&md=dpr&max=1", 9000)
-      .then((items) => {
-        const item = (items || []).find((i) => wordKey(i.word) === wordKey(word));
-        if (!item) return;
-        const pron = (item.tags || []).find((t) => t.startsWith("pron:"));
-        if (pron) {
-          const ipa = arpaToIpa(pron.slice(5));
-          if (ipa) result.phonetic = "/" + ipa + "/";
-        }
-        result.meaning_en = (item.defs || [])
-          .slice(0, 4)
-          .map((d) => {
-            const parts = String(d).split("\t");
-            const pos = parts.length > 1 ? parts[0] : "";
-            const text = parts.length > 1 ? parts[1] : parts[0];
-            return ((pos ? pos + ". " : "") + String(text || "").trim()).trim();
-          })
-          .filter(Boolean)
-          .join("\n");
-        if (result.meaning_en || result.phonetic) sources.push("Datamuse");
-      })
-      .catch(() => {}));
+  jobs.push(fetchJSON("https://freedictionaryapi.com/api/v1/entries/en/" + enc, 10000)
+    .then((data) => {
+      const entries = (data && data.entries) || [];
+      if (!entries.length) return;
+      const posSet = [];
+      const defs = [];
+      const examples = [];
+      const syn = [];
+      const ant = [];
+      const ipa = [];
+      const nameOf = (x) => (typeof x === "string" ? x : (x && (x.text || x.word)) || "");
 
-    jobs.push(fetchJSON("https://api.datamuse.com/words?rel_syn=" + enc + "&max=10", 8000)
-      .then((items) => {
-        const list = (items || []).map((i) => i.word).filter((w) => wordKey(w) !== wordKey(word));
-        result.synonyms = [...new Set(list)].slice(0, 8).join(", ");
-      })
-      .catch(() => {}));
+      entries.forEach((entry) => {
+        const pos = (entry.partOfSpeech || "").trim();
+        if (pos && posSet.indexOf(pos) < 0) posSet.push(pos);
+        (entry.pronunciations || []).forEach((p) => {
+          if (p && p.type === "ipa" && p.text && ipa.length < 1) ipa.push(p.text);
+        });
+        (entry.synonyms || []).forEach((s) => {
+          const t = nameOf(s);
+          if (t && syn.indexOf(t) < 0) syn.push(t);
+        });
+        (entry.antonyms || []).forEach((s) => {
+          const t = nameOf(s);
+          if (t && ant.indexOf(t) < 0) ant.push(t);
+        });
+        (entry.senses || []).forEach((sense) => {
+          const def = (sense && sense.definition) || "";
+          if (def && def.length <= 160 && defs.length < 6) {
+            defs.push((pos ? pos + ". " : "") + def);
+          }
+          (sense.examples || []).forEach((ex) => {
+            const t = typeof ex === "string" ? ex : "";
+            if (t && t.length <= 220 && examples.length < 3) examples.push(t.trim());
+          });
+          (sense.synonyms || []).forEach((s) => {
+            const t = nameOf(s);
+            if (t && syn.indexOf(t) < 0) syn.push(t);
+          });
+          (sense.antonyms || []).forEach((s) => {
+            const t = nameOf(s);
+            if (t && ant.indexOf(t) < 0) ant.push(t);
+          });
+        });
+      });
 
-    jobs.push(fetchJSON("https://api.datamuse.com/words?rel_ant=" + enc + "&max=8", 8000)
-      .then((items) => {
-        const list = (items || []).map((i) => i.word).filter((w) => wordKey(w) !== wordKey(word));
-        result.antonyms = [...new Set(list)].slice(0, 6).join(", ");
-      })
-      .catch(() => {}));
-  }
+      if (ipa.length) result.phonetic = ipa[0];
+      result.pos = posSet.join(" / ");
+      result.meaning_en = defs.join("\n");
+      result.note = examples.join("\n\n");
+      dictSyn = syn.slice(0, 10).join(", ");
+      dictAnt = ant.slice(0, 8).join(", ");
+      if (defs.length || ipa.length) sources.push("Free Dictionary");
+    })
+    .catch(() => {}));
 
   await Promise.all(jobs);
+  if (!result.synonyms) result.synonyms = dictSyn;
+  if (!result.antonyms) result.antonyms = dictAnt;
   result.source = [...new Set(sources)].join(" + ") || "未查到";
   result.found = !!(result.meaning || result.meaning_en || result.synonyms);
   return result;
+}
+
+/* ---------- 查词代理（Cloudflare Worker），可选 ---------- */
+const PROXY_KEY = "vocab_proxy_v1";
+
+function loadProxy() {
+  try {
+    return localStorage.getItem(PROXY_KEY) || "";
+  } catch (err) {
+    return "";
+  }
+}
+
+function saveProxy(value) {
+  try {
+    if (value) localStorage.setItem(PROXY_KEY, value);
+    else localStorage.removeItem(PROXY_KEY);
+  } catch (err) {
+    /* 忽略 */
+  }
+}
+
+function proxyLinks(word) {
+  const enc = encodeURIComponent(word);
+  return {
+    google: "https://translate.google.com/?sl=en&tl=zh-CN&text=" + enc,
+    youdao: "https://www.youdao.com/result?word=" + enc + "&lang=en",
+  };
+}
+
+function proxyUrl(base, word) {
+  const enc = encodeURIComponent(word);
+  const trimmed = String(base || "").trim();
+  if (!trimmed) return "";
+  if (/[?&]$/.test(trimmed)) return trimmed + "word=" + enc;
+  if (trimmed.indexOf("?") >= 0) return trimmed + "&word=" + enc;
+  return trimmed + "?word=" + enc;
 }
 
 async function doLookup() {
@@ -629,8 +671,19 @@ async function doLookup() {
     try {
       data = await fetchJSON("/api/lookup?word=" + encodeURIComponent(word), 12000);
     } catch (err) {
-      data = await lookupClient(word);
+      data = null;
     }
+    if (!data || !data.found) {
+      const proxy = loadProxy();
+      if (proxy) {
+        try {
+          data = await fetchJSON(proxyUrl(proxy, word), 15000);
+        } catch (err) {
+          /* 代理不可用则继续用内置词典 */
+        }
+      }
+    }
+    if (!data || !data.found) data = await lookupClient(word);
     if (!data || !data.found) {
       fillForm({ word, kind: mEl.kind.value });
       mEl.status.textContent = "没有查到结果，可手动填写后保存。";
@@ -824,6 +877,7 @@ const syncEl = {
   repo: document.getElementById("syncRepo"),
   token: document.getElementById("syncToken"),
   branch: document.getElementById("syncBranch"),
+  proxy: document.getElementById("syncProxy"),
   status: document.getElementById("syncStatus"),
   close: document.getElementById("syncClose"),
 };
@@ -833,6 +887,7 @@ function openSyncModal() {
   syncEl.repo.value = cfg.repo;
   syncEl.token.value = cfg.token;
   syncEl.branch.value = cfg.branch;
+  syncEl.proxy.value = loadProxy();
   syncEl.status.textContent = cfg.token ? "已配置，可直接同步。" : "尚未配置。";
   syncEl.modal.hidden = false;
 }
@@ -909,9 +964,13 @@ syncEl.modal.addEventListener("click", (e) => {
 });
 document.getElementById("syncSaveBtn").addEventListener("click", () => {
   const cfg = readSyncInputs();
+  const proxy = syncEl.proxy.value.trim();
+  saveProxy(proxy);
   if (!cfg.repo || !cfg.token) {
-    syncEl.status.textContent = "请先填写仓库和访问令牌。";
-    showToast("请先填写仓库和访问令牌");
+    syncEl.status.textContent = proxy
+      ? "查词代理已保存；仓库与令牌未填，不影响查词。"
+      : "请先填写仓库和访问令牌。";
+    showToast(proxy ? "查词代理已保存" : "请先填写仓库和访问令牌");
     return;
   }
   saveGhConfig(cfg);
@@ -927,9 +986,11 @@ document.getElementById("syncSaveBtn").addEventListener("click", () => {
 document.getElementById("syncNowBtn").addEventListener("click", runSync);
 document.getElementById("syncClearBtn").addEventListener("click", () => {
   saveGhConfig({ repo: "", token: "", branch: "main" });
+  saveProxy("");
   syncEl.repo.value = "";
   syncEl.token.value = "";
   syncEl.branch.value = "main";
+  syncEl.proxy.value = "";
   syncEl.status.textContent = "已清除本机保存的设置。";
 });
 

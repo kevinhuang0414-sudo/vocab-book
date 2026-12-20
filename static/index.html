@@ -110,11 +110,12 @@
       <h2>GitHub 同步</h2>
       <button id="syncClose" class="btn-icon" type="button" title="关闭">✕</button>
     </div>
-    <p class="lookup-status">填写后，在这里新增的单词会直接写进仓库，约 1 分钟后手机网页自动更新。</p>
+    <p class="lookup-status">仓库与令牌用于把新增的词写回 GitHub；「查词代理」填上后，手机查词可拿到有道的词性、搭配和双语例句。</p>
     <div class="form-grid">
       <label class="full">仓库（用户名/仓库名）<input id="syncRepo" type="text" placeholder="kevinhuang0414-sudo/vocab-book" autocomplete="off" spellcheck="false"></label>
       <label class="full">访问令牌（只保存在本机浏览器）<input id="syncToken" type="password" placeholder="github_pat_… 或 ghp_…" autocomplete="off"></label>
       <label>分支<input id="syncBranch" type="text" placeholder="main"></label>
+      <label class="full">查词代理（可选，Cloudflare Worker 地址）<input id="syncProxy" type="text" placeholder="https://xxx.workers.dev/" autocomplete="off" spellcheck="false"></label>
     </div>
     <p class="lookup-status" id="syncStatus"></p>
     <div class="modal-actions">
