@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="单词本">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>单词本</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <h1>单词本</h1>
+    <span class="brand-sub" id="statSummary">加载中…</span>
+  </div>
+  <div class="tools">
+    <div class="search-wrap">
+      <input id="search" type="search" placeholder="搜索单词、释义、搭配、近义词…  （按 / 聚焦）" autocomplete="off">
+      <kbd>/</kbd>
+    </div>
+    <button id="addBtn" class="btn btn-ghost" type="button">＋ 新增单词</button>
+    <button id="quizBtn" class="btn btn-accent" type="button">开始抽测</button>
+  </div>
+</header>
+
+<section class="filters" id="filters">
+  <div class="chips" id="kindChips"></div>
+  <div class="filters-right">
+    <select id="sortSelect" aria-label="排序方式">
+      <option value="added-desc">最近加入</option>
+      <option value="added-asc">最早加入</option>
+      <option value="alpha">字母顺序</option>
+      <option value="level-asc">掌握度低优先</option>
+    </select>
+  </div>
+</section>
+
+<main id="listView" class="grid" aria-live="polite"></main>
+<p class="empty" id="emptyState" hidden>没有匹配的词条</p>
+
+<section id="quizView" class="quiz" hidden>
+  <div class="quiz-head">
+    <span id="quizProgress" class="quiz-progress"></span>
+    <button id="quizExit" class="btn btn-ghost" type="button">退出抽测</button>
+  </div>
+  <div class="quiz-card" id="quizCard">
+    <div class="quiz-word-line">
+      <h2 id="quizWord" class="quiz-word"></h2>
+      <button id="quizSpeak" class="btn-icon" type="button" title="朗读">🔊</button>
+    </div>
+    <p class="quiz-phonetic" id="quizPhonetic"></p>
+    <div class="quiz-answer" id="quizAnswer" hidden>
+      <div class="entry-row"><span class="label">中文</span><div class="quiz-block" id="quizMeaning"></div></div>
+      <div class="entry-row"><span class="label">英文</span><div class="quiz-block en" id="quizMeaningEn"></div></div>
+      <div class="entry-row" id="quizCollocRow"><span class="label">搭配</span><div class="quiz-block" id="quizColloc"></div></div>
+      <div class="entry-row" id="quizSynRow"><span class="label">近义</span><div class="pills" id="quizSyn"></div></div>
+      <div class="entry-row" id="quizAntRow"><span class="label">反义</span><div class="pills" id="quizAnt"></div></div>
+    </div>
+    <div class="quiz-actions">
+      <button id="revealBtn" class="btn btn-accent btn-wide" type="button">显示释义</button>
+      <div class="quiz-grade" id="gradeRow" hidden>
+        <button class="btn btn-grade grade-0" data-level="0" type="button">不认识</button>
+        <button class="btn btn-grade grade-1" data-level="1" type="button">模糊</button>
+        <button class="btn btn-grade grade-2" data-level="2" type="button">认识</button>
+      </div>
+    </div>
+  </div>
+  <p class="quiz-hint">快捷键：空格 显示释义 · 1/2/3 评分 · Esc 退出</p>
+</section>
+
+<div class="modal" id="addModal" hidden>
+  <div class="modal-mask" data-close="1"></div>
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-label="新增单词">
+    <div class="modal-head">
+      <h2>新增单词</h2>
+      <button id="modalClose" class="btn-icon" type="button" title="关闭">✕</button>
+    </div>
+    <div class="lookup-row">
+      <input id="lookupWord" type="text" placeholder="输入单词或短语，如 mull、bite the bullet" autocomplete="off">
+      <select id="lookupKind" aria-label="类型">
+        <option value="单词">单词</option>
+        <option value="短语">短语</option>
+        <option value="习语">习语</option>
+      </select>
+      <button id="lookupBtn" class="btn btn-accent" type="button">查询</button>
+    </div>
+    <p class="lookup-status" id="lookupStatus">输入单词后点「查询」，结果可修改再保存。</p>
+    <div class="form-grid" id="entryForm" hidden>
+      <label>音标<input id="fPhonetic" type="text"></label>
+      <label>词性<input id="fPos" type="text"></label>
+      <label class="full">中文解释<textarea id="fMeaning" rows="3"></textarea></label>
+      <label class="full">英文释义<textarea id="fMeaningEn" rows="3"></textarea></label>
+      <label class="full">常用搭配<textarea id="fCollocations" rows="3"></textarea></label>
+      <label class="full">近义词<input id="fSynonyms" type="text"></label>
+      <label class="full">例句<textarea id="fNote" rows="2"></textarea></label>
+    </div>
+    <div class="modal-actions">
+      <span class="source-links" id="sourceLinks"></span>
+      <button id="saveBtn" class="btn btn-accent" type="button" disabled>保存到单词本</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<footer class="foot">
+  <span id="footNote">数据源 data/words.csv · 进度 data/progress.json</span>
+  <button id="exportBtn" class="link-btn" type="button">导出 CSV</button>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
