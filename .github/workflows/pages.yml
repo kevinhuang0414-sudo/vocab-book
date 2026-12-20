@@ -24,6 +24,9 @@ jobs:
           python-version: "3.12"
       - name: 生成单文件版
         run: python3 build_static.py
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
