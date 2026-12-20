@@ -911,10 +911,18 @@ document.getElementById("syncSaveBtn").addEventListener("click", () => {
   const cfg = readSyncInputs();
   if (!cfg.repo || !cfg.token) {
     syncEl.status.textContent = "请先填写仓库和访问令牌。";
+    showToast("请先填写仓库和访问令牌");
     return;
   }
   saveGhConfig(cfg);
-  syncEl.status.textContent = "已保存，可点「立即同步」。";
+  const saved = loadGhConfig();
+  if (saved.repo === cfg.repo && saved.token === cfg.token) {
+    syncEl.status.textContent = "已保存到本机，可点「立即同步」。";
+    showToast("设置已保存");
+  } else {
+    syncEl.status.textContent = "保存失败：浏览器禁止了本地存储，请关闭无痕模式后重试。";
+    showToast("保存失败，可能是无痕浏览");
+  }
 });
 document.getElementById("syncNowBtn").addEventListener("click", runSync);
 document.getElementById("syncClearBtn").addEventListener("click", () => {
